@@ -48,8 +48,12 @@
       color: #fff;
       text-decoration: none;
       font-size: 13px;
+      border: none;
+      cursor: pointer;
     }
     .btn.alt { background: #334155; }
+    .btn.filter { margin-top: 0; background: #1e293b; border: 1px solid var(--border); }
+    .btn.filter.active { background: #0284c7; border-color: #0284c7; }
     .status { font-size: 13px; color: var(--muted); margin-top: 6px; }
     .ok { color: var(--up); }
     .warn { color: #f59e0b; }
@@ -79,7 +83,7 @@
     th { background: #0b1220; color: var(--muted); font-weight: 600; }
     tr:hover { background: #263449; }
     .tag { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 12px; }
-    .tag-both { background: #0f3a2e; color: var(--up); }
+    .tag-both { background: #0f3a2e; color: var(--up); font-weight: 600; }
     .tag-ccass { background: #172554; color: #7dd3fc; }
     .tag-bo { background: #451a03; color: #fbbf24; }
     .meta-bar {
@@ -116,6 +120,9 @@
 
   <div class="controls">
     <input id="search" type="text" placeholder="搜尋股票代號（例如 06693 / 01177）" />
+    <button class="btn filter active" data-mode="all" id="btn-all">全部</button>
+    <button class="btn filter" data-mode="both" id="btn-both">只看雙共振</button>
+    <button class="btn filter" data-mode="ccass" id="btn-ccass">只看有 CCASS</button>
   </div>
 
   <table>
@@ -142,7 +149,11 @@
       "https://raw.githubusercontent.com/gtong814/hk-breakout-resonance-dashboard/main/results.json"
     ];
 
-    const normCode = (s) => String(s || "").replace(/\.HK$/i, "").padStart(5, "0");
+    // 統一轉成 5 位數港股代號，方便比對 06693 與 6693.HK
+    const normCode = (s) => {
+      const digits = String(s || "").replace(/\.HK$/i, "").replace(/\D/g, "");
+      return digits ? digits.padStart(5, "0") : "";
+    };
 
     function extractBoMap(raw) {
       const map = new Map();
@@ -152,12 +163,13 @@
         : Array.isArray(raw.items) ? raw.items
         : Array.isArray(raw.rows) ? raw.rows
         : Array.isArray(raw.stocks) ? raw.stocks
-        : typeof raw === "object" ? Object.entries(raw).map(([k, v]) => ({ code: k, ...(typeof v === "object" ? v : { value: v }) }))
-        : [];
+        : typeof raw === "object"
+          ? Object.entries(raw).map(([k, v]) => ({ code: k, ...(typeof v === "object" ? v : { value: v }) }))
+          : [];
       for (const it of items) {
-        const c = it.code || it.ticker || it.symbol;
+        const c = normCode(it.code || it.ticker || it.symbol);
         if (!c) continue;
-        map.set(normCode(c), it);
+        map.set(c, it);
       }
       return map;
     }
@@ -174,11 +186,29 @@
           return map;
         } catch (_) {}
       }
-      st.innerHTML = '<span class="warn">● 未找到公開 JSON，先顯示 CCASS 標的（可點上方按鈕看原面板）</span>';
+      st.innerHTML = '<span class="warn">● 未找到公開 JSON</span>';
       return new Map();
     }
 
     let mergedRows = [];
+    let currentMode = "all";
+
+    function applyFilter() {
+      const q = normCode(document.getElementById("search").value.trim()) || document.getElementById("search").value.trim();
+      const rawQ = document.getElementById("search").value.trim().toLowerCase();
+      const filtered = mergedRows.filter(r => {
+        if (currentMode === "both" && !(r.hasCcass && r.hasBo)) return false;
+        if (currentMode === "ccass" && !r.hasCcass) return false;
+        if (rawQ) {
+          const matchCode = r.code.toLowerCase().includes(rawQ);
+          const matchNorm = q && r.code.includes(q);
+          const matchText = (r.boText + " " + r.ccassText).toLowerCase().includes(rawQ);
+          if (!matchCode && !matchNorm && !matchText) return false;
+        }
+        return true;
+      });
+      renderRows(filtered);
+    }
 
     function renderRows(rows) {
       const tbody = document.getElementById("tbody");
@@ -221,20 +251,43 @@
 
       const boMap = await loadBreakout();
 
-      const tickers = (ccassJson && Array.isArray(ccassJson.tickers)) ? ccassJson.tickers.map(normCode) : [];
-      const brokers = (ccassJson && Array.isArray(ccassJson.brokers)) ? ccassJson.brokers.join(", ") : "-";
-      meta.textContent = `更新時間：${ccassJson?.generated_at || "-"} ｜ 股票數：${ccassJson?.ticker_count ?? tickers.length} ｜ 追蹤券商：${brokers}`;
+      // 同時相容 Array 與 Object 格式的 tickers / brokers
+      const tickerMap = {};
+      let tickers = [];
+      if (ccassJson && ccassJson.tickers) {
+        if (Array.isArray(ccassJson.tickers)) {
+          tickers = ccassJson.tickers.map(normCode).filter(Boolean);
+        } else if (typeof ccassJson.tickers === "object") {
+          for (const [k, v] of Object.entries(ccassJson.tickers)) {
+            const nc = normCode(k);
+            if (!nc) continue;
+            tickers.push(nc);
+            tickerMap[nc] = v;
+          }
+        }
+      }
 
-      const byTicker = ccassJson?.by_ticker || ccassJson?.stocks || ccassJson?.data || {};
+      let brokerList = [];
+      if (ccassJson && ccassJson.brokers) {
+        brokerList = Array.isArray(ccassJson.brokers)
+          ? ccassJson.brokers
+          : Object.keys(ccassJson.brokers);
+      }
+
+      meta.textContent = `更新時間：${ccassJson?.generated_at || "-"} ｜ CCASS 股票數：${tickers.length} ｜ 追蹤券商：${brokerList.join(", ") || "-"}`;
+
+      const byTicker = ccassJson?.by_ticker || ccassJson?.stocks || ccassJson?.data || tickerMap;
       const allCodes = new Set([...tickers, ...boMap.keys()]);
 
       mergedRows = Array.from(allCodes).map(code => {
-        const cObj = byTicker[code] || byTicker[code.replace(/^0+/, "")] || null;
+        const cObj = tickerMap[code] || byTicker[code] || byTicker[code.replace(/^0+/, "")] || null;
         const bObj = boMap.get(code) || null;
         const hasCcass = tickers.includes(code) || Boolean(cObj);
         const hasBo = Boolean(bObj);
         const ccassText = cObj
-          ? Object.entries(cObj).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v).slice(0, 28) : v}`).join(" | ")
+          ? (typeof cObj === "object"
+              ? Object.entries(cObj).slice(0, 3).map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v).slice(0, 28) : v}`).join(" | ")
+              : String(cObj))
           : (hasCcass ? "已列入追蹤名單（詳見原面板）" : "—");
         const boText = bObj
           ? Object.entries(bObj).slice(0, 3).map(([k, v]) => `${k}: ${v}`).join(" | ")
@@ -242,12 +295,23 @@
         return { code, hasCcass, hasBo, ccassText, boText };
       }).sort((a, b) => (b.hasCcass && b.hasBo ? 1 : 0) - (a.hasCcass && a.hasBo ? 1 : 0) || a.code.localeCompare(b.code));
 
-      renderRows(mergedRows);
+      const bothCount = mergedRows.filter(r => r.hasCcass && r.hasBo).length;
+      const ccassCount = mergedRows.filter(r => r.hasCcass).length;
+      document.getElementById("btn-all").textContent = `全部 (${mergedRows.length})`;
+      document.getElementById("btn-both").textContent = `只看雙共振 (${bothCount})`;
+      document.getElementById("btn-ccass").textContent = `只看有 CCASS (${ccassCount})`;
+
+      applyFilter();
     }
 
-    document.getElementById("search").addEventListener("input", (e) => {
-      const q = e.target.value.trim();
-      renderRows(mergedRows.filter(r => r.code.includes(q)));
+    document.getElementById("search").addEventListener("input", applyFilter);
+    document.querySelectorAll(".btn.filter").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".btn.filter").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentMode = btn.dataset.mode;
+        applyFilter();
+      });
     });
 
     init();
