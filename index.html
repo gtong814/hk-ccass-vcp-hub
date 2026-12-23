@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>港股雙共振總台：CCASS × 突破</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --up: #22c55e;   /* 綠升 */
+      --down: #ef4444; /* 紅跌 */
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .card h2 { font-size: 15px; margin: 0 0 8px; color: var(--accent); }
+    .btn {
+      display: inline-block;
+      margin-top: 8px;
+      margin-right: 8px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      background: #0284c7;
+      color: #fff;
+      text-decoration: none;
+      font-size: 13px;
+    }
+    .btn.alt { background: #334155; }
+    .status { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .ok { color: var(--up); }
+    .err { color: var(--down); }
+    .controls { margin: 12px 0; display: flex; gap: 8px; flex-wrap: wrap; }
+    input {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 6px;
+      width: 220px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--card);
+      border-radius: 10px;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th { background: #0b1220; color: var(--muted); font-weight: 600; }
+    tr:hover { background: #263449; }
+    .tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      background: #0f3a2e;
+      color: var(--up);
+    }
+  </style>
+</head>
+<body>
+  <h1>港股雙共振總台：CCASS 資金流 × 突破共振</h1>
+  <div class="sub">整合來源：<code>hk-ccass-alert</code> &amp; <code>hk-breakout-resonance-dashboard</code>（不改動原 repo，純前端直讀）</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>1. CCASS / 資金流 (hk-ccass-alert)</h2>
+      <div id="ccass-status" class="status">檢查 <code>history_summary.json</code> 中...</div>
+      <a class="btn" href="https://gtong814.github.io/hk-ccass-alert/" target="_blank">打開 CCASS 原面板</a>
+      <a class="btn alt" href="https://github.com/gtong814/hk-ccass-alert" target="_blank">看 Repo</a>
+    </div>
+    <div class="card">
+      <h2>2. 突破 / 共振 (hk-breakout-resonance-dashboard)</h2>
+      <div id="bo-status" class="status">請先打開原面板確認最新數據</div>
+      <a class="btn" href="https://gtong814.github.io/hk-breakout-resonance-dashboard/" target="_blank">打開突破共振原面板</a>
+      <a class="btn alt" href="https://github.com/gtong814/hk-breakout-resonance-dashboard" target="_blank">看 Repo</a>
+    </div>
+  </div>
+
+  <div class="controls">
+    <input id="search" type="text" placeholder="搜尋股票代號（例如 02318 / 06693）" />
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>股票代號</th>
+        <th>CCASS 狀態</th>
+        <th>關鍵欄位預覽</th>
+        <th>快速動作</th>
+      </tr>
+    </thead>
+    <tbody id="tbody">
+      <tr><td colspan="4" class="status">正在嘗試讀取 CCASS 公開 JSON...</td></tr>
+    </tbody>
+  </table>
+
+  <script>
+    const CCASS_URL = "https://raw.githubusercontent.com/gtong814/hk-ccass-alert/main/history_summary.json";
+    let allRows = [];
+
+    function render(rows) {
+      const tbody = document.getElementById("tbody");
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="status">沒有符合條件的股票（或尚未抓到資料）。</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td><strong>${r.code}</strong></td>
+          <td><span class="tag">已載入</span></td>
+          <td style="color: var(--muted)">${r.summary}</td>
+          <td><a class="btn alt" style="margin:0;padding:4px 8px" href="https://www.tradingview.com/chart/?symbol=HKEX:${r.code.replace(/^0/, '')}" target="_blank">TradingView</a></td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadCCASS() {
+      const st = document.getElementById("ccass-status");
+      try {
+        const res = await fetch(CCASS_URL + "?t=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        st.innerHTML = '<span class="ok">● 已成功讀取 history_summary.json</span>';
+
+        const keys = Object.keys(data);
+        allRows = keys.slice(0, 100).map(k => ({
+          code: k,
+          summary: typeof data[k] === "object"
+            ? Object.keys(data[k]).slice(0, 4).join(" / ")
+            : String(data[k]).slice(0, 40)
+        }));
+        render(allRows);
+      } catch (e) {
+        st.innerHTML = '<span class="err">● 讀取失敗（' + e.message + '），請確認 repo 為 Public 且路徑正確</span>';
+        document.getElementById("tbody").innerHTML =
+          '<tr><td colspan="4" class="status">你可以先用上方按鈕分別打開兩個原面板；只要貼上兩個 JSON 的實際欄位，我就能把雙共振評分寫進這張表。</td></tr>';
+      }
+    }
+
+    document.getElementById("search").addEventListener("input", (e) => {
+      const q = e.target.value.trim();
+      render(allRows.filter(r => r.code.includes(q)));
+    });
+
+    loadCCASS();
+  </script>
+</body>
+</html>
